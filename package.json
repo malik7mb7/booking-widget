@@ -1,0 +1,24 @@
+{
+  "name": "booking-widget",
+  "version": "0.1.0",
+  "description": "Appointment booking widget for small business sites: one line to embed, Arabic (RTL) and English, Google Calendar, WhatsApp reminders.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "author": "malik7mb7",
+  "homepage": "https://github.com/malik7mb7/booking-widget#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/malik7mb7/booking-widget.git"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test && php tests/run.php",
+    "test:js": "node --test",
+    "test:php": "php tests/run.php",
+    "demo": "node scripts/demo.mjs",
+    "readme:check": "node scripts/readme-check.mjs README.md"
+  }
+}

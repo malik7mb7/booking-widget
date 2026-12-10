@@ -1,0 +1,7 @@
+# The web root should be the public/ folder. If the whole project is uploaded into a web root by
+# mistake, this still blocks the config and key files (Apache and LiteSpeed only, not nginx).
+<IfModule mod_authz_core.c>
+  <FilesMatch "^config\.php$|\.json$">
+    Require all denied
+  </FilesMatch>
+</IfModule>
