@@ -11,6 +11,16 @@
     "type": "git",
     "url": "git+https://github.com/malik7mb7/booking-widget.git"
   },
+  "keywords": [
+    "booking",
+    "appointments",
+    "widget",
+    "arabic",
+    "rtl",
+    "google-calendar",
+    "whatsapp",
+    "php"
+  ],
   "engines": {
     "node": ">=22"
   },

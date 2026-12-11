@@ -21,6 +21,7 @@ final class Config
         'privacy_url' => '',
         'reminder_message' => [],
         'client_ip_header' => '',
+        'arabic_months' => 'levant',
     ];
 
     private const LIMITS = [
@@ -68,7 +69,7 @@ final class Config
                 $fail("$key must be a list or a set of settings in [ ], not a single value.");
             }
         }
-        foreach (['privacy_url', 'client_ip_header', 'owner_language', 'phone_country', 'data_dir'] as $key) {
+        foreach (['privacy_url', 'client_ip_header', 'owner_language', 'phone_country', 'arabic_months', 'data_dir'] as $key) {
             if (array_key_exists($key, $raw) && !is_string($raw[$key])) {
                 $fail("$key must be text.");
             }
@@ -142,8 +143,9 @@ final class Config
             }
         }
         foreach ((array) $c['closed_dates'] as $date) {
-            if (!is_string($date) || !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date)) {
-                $fail('closed_dates entries must look like 2027-01-01.');
+            // A date that does not exist would never match a day, and that day would stay open for booking.
+            if (!is_string($date) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $date, $d) || !checkdate((int) $d[2], (int) $d[3], (int) $d[1])) {
+                $fail('closed_dates entries must be real dates written like 2027-01-01.');
             }
         }
         $ranges = [
@@ -168,11 +170,18 @@ final class Config
         if (!in_array($c['owner_language'], ['ar', 'en'], true)) {
             $fail('owner_language must be ar or en.');
         }
+        if (!in_array($c['arabic_months'], ['levant', 'standard'], true)) {
+            $fail('arabic_months must be levant (كانون الثاني، شباط) or standard (يناير، فبراير).');
+        }
+        $origins = [];
         foreach ((array) $c['allowed_origins'] as $origin) {
-            if (!is_string($origin) || !preg_match('#^https?://[^/\s*]+$#D', $origin)) {
+            $normal = is_string($origin) ? self::origin($origin) : null;
+            if ($normal === null) {
                 $fail('allowed_origins entries must look like https://example.com (no path, no wildcard).');
             }
+            $origins[] = $normal;
         }
+        $c['allowed_origins'] = $origins;
         if ($c['privacy_url'] !== '' && !preg_match('#^https?://\S+$#D', (string) $c['privacy_url'])) {
             $fail('privacy_url must start with https:// or http://.');
         }
@@ -213,6 +222,30 @@ final class Config
             @file_put_contents($deny, "<IfModule mod_authz_core.c>\n  Require all denied\n</IfModule>\n");
         }
         return $c;
+    }
+
+    /**
+     * An origin as browsers send it in the Origin header: lower case, no default port, no trailing dot.
+     * The header is compared exactly, so 'https://Example.com:443' would otherwise refuse every booking.
+     */
+    private static function origin(string $origin): ?string
+    {
+        if (!preg_match('#^(https?)://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::(\d{1,5}))?$#Di', $origin, $m)) {
+            return null;
+        }
+        $scheme = strtolower($m[1]);
+        $host = rtrim(strtolower($m[2]), '.');
+        if ($host === '' || $host === '[]') {
+            return null;
+        }
+        $port = $m[3] ?? '';
+        if ($port !== '' && ((int) $port < 1 || (int) $port > 65535)) {
+            return null;
+        }
+        if ($port === ($scheme === 'https' ? '443' : '80')) {
+            $port = '';
+        }
+        return $scheme . '://' . $host . ($port === '' ? '' : ':' . (int) $port);
     }
 
     private static function isInside(string $path, string $dir): bool

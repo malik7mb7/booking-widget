@@ -7,7 +7,7 @@ import { webcrypto } from "node:crypto";
 
 const source = readFileSync(new URL("../public/widget.js", import.meta.url), "utf8");
 new Script(source).runInThisContext();
-const { TEXT, pickLanguage, formatDate, errorText, invalidField, randomId } = globalThis.BookingWidgetCore;
+const { TEXT, pickLanguage, formatDate, errorText, invalidField, randomId, request } = globalThis.BookingWidgetCore;
 
 test("Arabic and English have the same texts", () => {
   assert.deepEqual(Object.keys(TEXT.ar).sort(), Object.keys(TEXT.en).sort());
@@ -30,6 +30,24 @@ test("dates keep their calendar day, with Latin digits in Arabic", () => {
   assert.match(arabic, /آذار/);
   assert.match(arabic, /2027/);
   assert.doesNotMatch(arabic, /[٠-٩]/);
+  const standard = formatDate("2027-03-01", "ar", "standard");
+  assert.match(standard, /مارس/);
+  assert.doesNotMatch(standard, /[٠-٩]/);
+  assert.match(formatDate("2027-03-01", "ar", "levant"), /آذار/);
+});
+
+test("the phone message shows no number of any one country", () => {
+  for (const lang of ["ar", "en"]) assert.doesNotMatch(TEXT[lang].errors.phone, /\d/);
+});
+
+test("only a failed connection is called a network problem", async () => {
+  const reply = (status, json) => async () => ({ ok: status < 400, status, json: async () => (json instanceof Error ? Promise.reject(json) : json) });
+  await assert.rejects(request(async () => { throw new TypeError("Failed to fetch"); }, "u", {}), { error: "network" });
+  await assert.rejects(request(reply(500, new SyntaxError("Unexpected token <")), "u", {}), { error: "server_error" });
+  await assert.rejects(request(reply(200, new SyntaxError("Unexpected token <")), "u", {}), { error: "server_error" });
+  await assert.rejects(request(reply(502, null), "u", {}), { error: "server_error" });
+  await assert.rejects(request(reply(409, { error: "slot_taken" }), "u", {}), { error: "slot_taken" });
+  assert.deepEqual(await request(reply(200, { ok: true }), "u", {}), { ok: true });
 });
 
 test("server error codes become readable messages", () => {

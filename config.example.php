@@ -34,6 +34,7 @@ return [
 
     'owner_language' => 'ar',    // language of the calendar event text: ar or en
     'phone_country' => 'JO',     // for numbers typed without a country code
+    'arabic_months' => 'levant', // levant (كانون الثاني، شباط) or standard (يناير، فبراير)
 
     // Websites that may show the widget, if it is not on the same address as this server.
     'allowed_origins' => [], // for example ['https://example.com']

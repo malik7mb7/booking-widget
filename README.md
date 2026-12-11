@@ -182,11 +182,11 @@ A booking made with `owner_language` set to `en` writes an event titled `Haircut
 Booked on the website
 Service: Haircut
 Name: Sara Ahmad
-Phone: +962791234567
+Phone: +962790000123
 Note: First visit
 
 To send a WhatsApp reminder, open this link and press send:
-https://wa.me/962791234567?text=Hello%20Sara%20Ahmad%2C%20this%20is%20a%20reminder%20of%20your%20appointment%20with%20Example%20Salon%20on%20Sunday%2013%20December%202026%20at%2010%3A00%20%28Haircut%29.%20To%20change%20it%2C%20please%20reply%20to%20this%20message.
+https://wa.me/962790000123?text=Hello%20Sara%20Ahmad%2C%20this%20is%20a%20reminder%20of%20your%20appointment%20with%20Example%20Salon%20on%20Sunday%2013%20December%202026%20at%2010%3A00%20%28Haircut%29.%20To%20change%20it%2C%20please%20reply%20to%20this%20message.
 ```
 
 The reminder is written in the language the customer used. The rest of the event uses `owner_language`.
@@ -209,14 +209,15 @@ All settings are in `config.php`. [config.example.php](config.example.php) is a 
 | `business.whatsapp` | Your number as `+962790000000`, or empty for no button | Empty |
 | `services` | List of `id`, `name.ar`, `name.en` and `minutes` (5 to 720) | Required |
 | `hours` | Opening ranges per day, `sun` to `sat`. A day not listed is closed. A range may end at `24:00` | Required |
-| `closed_dates` | Dates such as `2027-01-01` | `[]` |
+| `closed_dates` | Dates such as `2027-01-01`. A date that does not exist, such as `2027-02-31`, is refused | `[]` |
 | `slot_step_minutes` | Gap between offered start times (5 to 720) | `30` |
 | `buffer_minutes` | Free time required before and after an appointment (0 to 720) | `0` |
 | `min_notice_minutes` | Earliest booking from now (0 to 43200) | `120` |
 | `max_days_ahead` | How far ahead people can book (1 to 180) | `30` |
 | `owner_language` | Language of the calendar event: `ar` or `en` | `ar` |
 | `phone_country` | Country for numbers typed without a country code | `JO` |
-| `allowed_origins` | Other website addresses that may use the widget | `[]` |
+| `arabic_months` | Arabic month names: `levant` (كانون الثاني، شباط) or `standard` (يناير، فبراير), in the widget and in the event | `levant` |
+| `allowed_origins` | Other website addresses that may use the widget, such as `https://example.com`. Upper case, a default port (`:443`) and a final dot are removed, so they match what browsers send | `[]` |
 | `privacy_url` | Privacy policy link next to the consent box | Empty |
 | `reminder_message` | Your own reminder text for `ar` and/or `en` | Built-in text |
 | `google.calendar_id` | ID of the calendar. `primary` is refused: for a service account it means its own calendar, not yours | Required |
@@ -269,7 +270,7 @@ The answer, shortened here to the first three of its times:
 ```bash
 curl -X POST "http://127.0.0.1:8080/api.php?action=book" \
   -H "Content-Type: application/json" \
-  -d '{"service":"cut","start":"2026-12-13T10:00:00+03:00","name":"Sara Ahmad","phone":"0791234567","note":"","lang":"en","consent":true,"requestId":"example-request-0001"}'
+  -d '{"service":"cut","start":"2026-12-13T10:00:00+03:00","name":"Sara Ahmad","phone":"0790000123","note":"","lang":"en","consent":true,"requestId":"example-request-0001"}'
 ```
 
 ```json
@@ -374,11 +375,13 @@ npm test
 This runs the Node.js tests and then the PHP tests, all against the local fake server. On PHP 8.2 and Node.js 24 the totals were:
 
 ```text
-ℹ pass 59
+ℹ pass 63
 ℹ fail 0
 ...
-169 passed, 0 failed
+178 passed, 0 failed
 ```
+
+The tests pass in CI on Ubuntu and Windows with Node.js 22 and 24 and PHP 8.1 and 8.4. macOS is not tested.
 
 ## Contributing
 

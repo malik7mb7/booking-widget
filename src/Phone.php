@@ -40,7 +40,7 @@ final class Phone
 
     /**
      * Read a mobile number in any common form. $fallback is the country used for numbers
-     * written without a country code. Returns E.164 (+962791234567) or null.
+     * written without a country code. Returns E.164 (+962790000123) or null.
      */
     public static function toE164(string $input, string $fallback): ?string
     {
@@ -77,7 +77,7 @@ final class Phone
             if (!isset(self::COUNTRIES[$country])) {
                 return null;
             }
-            // Numbers are often written without + but with the country code: 962791234567.
+            // Numbers are often written without + but with the country code: 962790000123.
             $code = self::COUNTRIES[$country]['code'];
             if (str_starts_with($nsn, $code) && !preg_match(self::COUNTRIES[$country]['mobile'], preg_replace('/^0/', '', $nsn))) {
                 $nsn = substr($nsn, strlen($code));

@@ -26,9 +26,9 @@ const post = async (env, body, headers = {}, base = env.url) => {
 const freeDate = async (env) => (await get(env, "action=config")).body.dates[3];
 const slotsOf = async (env, date, service = "cut") => (await get(env, `action=slots&service=${service}&date=${date}`)).body.slots;
 const booking = (start, extra = {}) => ({
-  service: "cut", start, name: "سارة الأحمد", phone: "0791234567", note: "", lang: "ar", consent: true, requestId: requestId(), ...extra,
+  service: "cut", start, name: "سارة الأحمد", phone: "0790000123", note: "", lang: "ar", consent: true, requestId: requestId(), ...extra,
 });
-const phones = (n) => `07912345${String(n).padStart(2, "0")}`;
+const phones = (n) => `07900002${String(n).padStart(2, "0")}`;
 
 /** Give each test its own servers and fake calendar. */
 const withEnv = (options, run) => async () => {
@@ -43,7 +43,8 @@ const withEnv = (options, run) => async () => {
 test("config tells the widget what it needs and nothing private", withEnv({}, async (env) => {
   const { status, body, headers } = await get(env, "action=config");
   assert.equal(status, 200);
-  assert.deepEqual(Object.keys(body).sort(), ["business", "dates", "privacyUrl", "services", "timezone"]);
+  assert.deepEqual(Object.keys(body).sort(), ["arabicMonths", "business", "dates", "privacyUrl", "services", "timezone"]);
+  assert.equal(body.arabicMonths, "levant");
   assert.equal(body.timezone, "Asia/Amman");
   assert.equal(body.dates.length >= 10, true);
   assert.equal(headers.get("cache-control"), "no-store");
@@ -56,15 +57,15 @@ test("booking creates one event with the reminder link, and the time disappears"
   assert.equal(slots.length, 16);
   assert.equal(slots[0].start, `${date}T09:00:00+03:00`);
 
-  const answer = await post(env, booking(slots[2].start, { phone: "٠٧٩١٢٣٤٥٦٧", note: "أول زيارة" }));
+  const answer = await post(env, booking(slots[2].start, { phone: "٠٧٩٠٠٠٠١٢٣", note: "أول زيارة" }));
   assert.equal(answer.status, 201, JSON.stringify(answer.body));
   assert.deepEqual(Object.keys(answer.body).sort(), ["ok", "start", "whatsappUrl"]);
   assert.match(answer.body.whatsappUrl, /^https:\/\/wa\.me\/962790000000\?text=/);
 
   const [event] = env.google.state.events.values();
   assert.equal(event.summary, "قص شعر - سارة الأحمد");
-  assert.match(event.description, /\+962791234567/);
-  assert.match(event.description, /https:\/\/wa\.me\/962791234567\?text=%D9%85/);
+  assert.match(event.description, /\+962790000123/);
+  assert.match(event.description, /https:\/\/wa\.me\/962790000123\?text=%D9%85/);
   assert.deepEqual(event.start, { dateTime: slots[2].start, timeZone: "Asia/Amman" });
   assert.equal(event.end.dateTime, `${date}T10:30:00+03:00`);
   assert.match(event.extendedProperties.private.bookingPhone, /^[0-9a-f]{64}$/);
@@ -122,7 +123,7 @@ test("the same request sent again does not create a second event", withEnv({ ser
   assert.deepEqual(answers.map((a) => a.status).sort(), [200, 200, 200, 201]);
   assert.equal(env.google.state.events.size, 1);
   // The same request id with another number is a different booking, and the time is taken.
-  assert.equal((await post(env, { ...body, phone: "0799999999" })).status, 409);
+  assert.equal((await post(env, { ...body, phone: "0790000999" })).status, 409);
 }));
 
 test("an event the owner deleted is not brought back by a retry", withEnv({}, async (env) => {
@@ -193,7 +194,7 @@ test("bad requests are refused before Google is called", withEnv({}, async (env)
 test("one number can hold only a few upcoming appointments, however it is written", withEnv({ config: { limits: { upcoming_bookings_per_phone: 2 } } }, async (env) => {
   env.google.state.pageSize = 1; // the count must follow result pages
   const date = await freeDate(env);
-  const written = ["0791234567", "+962791234567", "00962 79 123 4567"];
+  const written = ["0790000123", "+962790000123", "00962 79 000 0123"];
   const statuses = [];
   for (const [i, phone] of written.entries()) statuses.push((await post(env, booking(`${date}T1${i}:00:00+03:00`, { phone }))).status);
   assert.deepEqual(statuses, [201, 201, 429]);

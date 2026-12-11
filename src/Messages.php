@@ -8,6 +8,7 @@ namespace BookingWidget;
 final class Messages
 {
     private const AR_DAYS = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+    private const AR_MONTHS_STANDARD = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
     private const AR_MONTHS = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول'];
 
     private const REMINDER = [
@@ -25,13 +26,15 @@ final class Messages
         'en' => ['title' => 'Booked on the website', 'service' => 'Service', 'name' => 'Name', 'phone' => 'Phone', 'note' => 'Note', 'reminder' => 'To send a WhatsApp reminder, open this link and press send:'],
     ];
 
-    public static function date(\DateTimeImmutable $time, string $lang): string
+    /** $months: 'levant' (كانون الثاني، شباط) or 'standard' (يناير، فبراير), from the arabic_months setting. */
+    public static function date(\DateTimeImmutable $time, string $lang, string $months = 'levant'): string
     {
         if ($lang === 'en') {
             return $time->format('l j F Y');
         }
+        $names = $months === 'standard' ? self::AR_MONTHS_STANDARD : self::AR_MONTHS;
         return self::AR_DAYS[(int) $time->format('w')] . ' ' . $time->format('j') . ' '
-            . self::AR_MONTHS[(int) $time->format('n') - 1] . ' ' . $time->format('Y');
+            . $names[(int) $time->format('n') - 1] . ' ' . $time->format('Y');
     }
 
     public static function whatsappLink(string $e164, string $text): string
@@ -49,7 +52,7 @@ final class Messages
             '{name}' => $booking['name'],
             '{business}' => $config['business']['name'][$lang],
             '{service}' => $booking['service']['name'][$lang],
-            '{date}' => self::date($start, $lang),
+            '{date}' => self::date($start, $lang, $config['arabic_months'] ?? 'levant'),
             '{time}' => $start->format('H:i'),
         ]);
     }

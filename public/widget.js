@@ -40,7 +40,7 @@
         server_error: "Something went wrong. Please try again later.",
         invalid_input: "Please check the details you entered.",
         name: "Please enter your name using letters only.",
-        phone: "Please enter a valid mobile number, such as 0791234567 or +962791234567.",
+        phone: "Please enter a valid mobile number. A number from another country must start with + and its country code.",
         note: "The note must be at most 300 characters, without links or web addresses. Leave a space after each full stop.",
         consent: "Please tick the agreement box to continue.",
         network: "No connection. Please check your internet and try again.",
@@ -80,7 +80,7 @@
         server_error: "حدث خطأ. يرجى المحاولة لاحقاً.",
         invalid_input: "يرجى التحقق من البيانات المدخلة.",
         name: "يرجى كتابة الاسم بالأحرف فقط.",
-        phone: "يرجى إدخال رقم هاتف محمول صحيح، مثل 0791234567 أو ‎+962791234567.",
+        phone: "يرجى إدخال رقم هاتف محمول صحيح. يبدأ الرقم من دولة أخرى بالعلامة + ثم رمز الدولة.",
         note: "يجب ألا تتجاوز الملاحظة 300 حرف، وبدون روابط أو عناوين مواقع. اتركوا مسافة بعد كل نقطة.",
         consent: "يرجى الموافقة على الشرط للمتابعة.",
         network: "تعذر الاتصال. يرجى التحقق من الإنترنت ثم المحاولة من جديد.",
@@ -94,8 +94,9 @@
   };
 
   // The date is a calendar day of the business, so it is formatted at noon UTC: no visitor time zone can move it.
-  const formatDate = (date, lang) =>
-    new Intl.DateTimeFormat(lang === "ar" ? "ar-JO-u-nu-latn-ca-gregory" : "en-GB", {
+  // months: "levant" (كانون الثاني، شباط) or "standard" (يناير، فبراير), from the arabic_months setting.
+  const formatDate = (date, lang, months = "levant") =>
+    new Intl.DateTimeFormat(lang !== "ar" ? "en-GB" : months === "standard" ? "ar-u-nu-latn-ca-gregory" : "ar-JO-u-nu-latn-ca-gregory", {
       weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
     }).format(new Date(`${date}T12:00:00Z`));
 
@@ -110,10 +111,30 @@
   const invalidField = (answer) =>
     answer && answer.error === "invalid_input" && ["name", "phone", "note", "consent"].includes(answer.field) ? answer.field : null;
 
+  // Only a request that never got an answer is a network problem. A reply that is not JSON,
+  // such as a PHP error page, is a server problem.
+  const request = async (fetchFn, url, options) => {
+    let response;
+    try {
+      response = await fetchFn(url, options);
+    } catch {
+      throw { error: "network" };
+    }
+    let answer = null;
+    try {
+      answer = await response.json();
+    } catch {
+      answer = null;
+    }
+    const readable = answer !== null && typeof answer === "object";
+    if (!response.ok || !readable) throw readable && typeof answer.error === "string" ? answer : { error: "server_error" };
+    return answer;
+  };
+
   const randomId = (random) =>
     Array.from(random.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 
-  const core = { TEXT, pickLanguage, formatDate, errorText, invalidField, randomId };
+  const core = { TEXT, pickLanguage, formatDate, errorText, invalidField, randomId, request };
   if (typeof document === "undefined") {
     globalThis.BookingWidgetCore = core;
     return;
@@ -181,15 +202,7 @@
       for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
       const options = { credentials: "omit" };
       if (body) Object.assign(options, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      let answer;
-      try {
-        const response = await fetch(url, options);
-        answer = await response.json();
-        if (!response.ok) throw answer;
-      } catch (problem) {
-        throw problem && problem.error ? problem : { error: "network" };
-      }
-      return answer;
+      return request(fetch, url, options);
     };
 
     // focus: true when a button of the widget started this. Its contents are replaced, so keyboard and
@@ -215,7 +228,7 @@
       const service = element("select", { id: "service" },
         ...config.services.map((s) => element("option", { value: s.id, textContent: `${s.name[lang]} (${s.minutes} ${t.minutes})` })));
       const date = element("select", { id: "date" },
-        ...config.dates.map((d) => element("option", { value: d, textContent: formatDate(d, lang) })));
+        ...config.dates.map((d) => element("option", { value: d, textContent: formatDate(d, lang, config.arabicMonths) })));
       const times = element("div", { className: "times" });
       const status = element("p", { className: "hint", role: "status" });
       const error = element("p", { id: "error", className: "error", role: "alert" });
@@ -240,7 +253,7 @@
             button.addEventListener("click", () => {
               chosen = slot;
               for (const other of times.children) other.setAttribute("aria-pressed", String(other === button));
-              status.textContent = `${t.chosen}: ${formatDate(answer.date, lang)} - ${slot.time}`;
+              status.textContent = `${t.chosen}: ${formatDate(answer.date, lang, config.arabicMonths)} - ${slot.time}`;
               error.textContent = "";
             });
             times.append(button);
@@ -333,7 +346,7 @@
         : null;
       box.replaceChildren(
         title,
-        element("p", { textContent: `${config.business[lang]} - ${formatDate(date, lang)} - ${time}` }),
+        element("p", { textContent: `${config.business[lang]} - ${formatDate(date, lang, config.arabicMonths)} - ${time}` }),
         element("div", {}, link),
         again,
       );

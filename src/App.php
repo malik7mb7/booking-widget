@@ -33,6 +33,7 @@ final class App
             'services' => $services,
             'dates' => $this->schedule->openDates(min(array_column($services, 'minutes'))),
             'privacyUrl' => $this->config['privacy_url'],
+            'arabicMonths' => $this->config['arabic_months'],
         ];
     }
 

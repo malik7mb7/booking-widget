@@ -91,6 +91,10 @@ foreach ([
     'privacy url not a text' => ['privacy_url' => ['https://example.com']],
     'day hours as one range' => ['hours' => ['mon' => '09:00-17:00']],
     'range times not texts' => ['hours' => ['mon' => [[900, 1700]]]],
+    'impossible closed date' => ['closed_dates' => ['2027-02-31']],
+    'closed date in month 13' => ['closed_dates' => ['2027-13-01']],
+    'unknown Arabic month names' => ['arabic_months' => 'gulf'],
+    'origin with a path' => ['allowed_origins' => ['https://example.com/shop']],
 ] as $name => $change) {
     if ($name === 'key in public folder') {
         file_put_contents($dir . '/public/key.json', '{}');
@@ -99,6 +103,10 @@ foreach ([
 }
 check('own reminder texts accepted', $problem(['reminder_message' => ['en' => 'See you {date}']]), 'accepted');
 check('proxy header accepted', $problem(['client_ip_header' => 'CF-Connecting-IP']), 'accepted');
+$origins = Config::validate(array_replace($raw, ['allowed_origins' => ['https://Example.COM:443', 'HTTP://shop.example.:80', 'http://shop.example:8080', 'https://[2001:DB8::1]']]), $dir . '/public')['allowed_origins'];
+check('origins are written as browsers send them', $origins, ['https://example.com', 'http://shop.example', 'http://shop.example:8080', 'https://[2001:db8::1]']);
+check('closed date on 29 February of a leap year', $problem(['closed_dates' => ['2028-02-29']]), 'accepted');
+check('Arabic month names default', $config['arabic_months'], 'levant');
 check('nothing created inside public', is_dir($dir . '/public/data') || is_dir($dir . '/public/new'), false);
 
 // --- Schedule ---
@@ -145,12 +153,12 @@ check('closing at 24:00: the last end is midnight', (new Schedule($late, $now))-
 
 // --- Input ---
 $good = [
-    'service' => 'cut', 'start' => '2027-03-01T09:00:00+03:00', 'name' => '  سارة   الأحمد ', 'phone' => '٠٧٩ ١٢٣ ٤٥٦٧',
+    'service' => 'cut', 'start' => '2027-03-01T09:00:00+03:00', 'name' => '  سارة   الأحمد ', 'phone' => '٠٧٩ ٠٠٠ ٠١٢٣',
     'note' => "أول زيارة\nشكراً", 'lang' => 'ar', 'consent' => true, 'requestId' => 'abcdef0123456789',
 ];
 $clean = Input::booking($good, $config);
 check('name is tidied', $clean['name'], 'سارة الأحمد');
-check('Arabic digits in the phone', $clean['phone'], '+962791234567');
+check('Arabic digits in the phone', $clean['phone'], '+962790000123');
 check('note becomes one line', $clean['note'], 'أول زيارة شكراً');
 $field = static function (array $change) use ($good, $config): string {
     try {
@@ -188,7 +196,7 @@ check('note of 300 letters', $field(['note' => str_repeat('ا', 300)]), 'accepte
 check('direction override characters are removed', Input::booking(['name' => "Sara\u{202E} Ali"] + $good, $config)['name'], 'Sara Ali');
 check('invalid UTF-8 name', $field(['name' => "Sa\xff\xfera"]), 'name');
 check('invalid UTF-8 note', Input::booking(['note' => "x\xff"] + $good, $config)['note'], '');
-check('phone', $field(['phone' => '0612345678']), 'phone');
+check('phone', $field(['phone' => '0600000000']), 'phone');
 check('no consent', $field(['consent' => 'yes']), 'consent');
 check('array instead of text', $field(['name' => ['x']]), 'name');
 check('unknown service', $field(['service' => 'nails']), 'service');
@@ -200,10 +208,10 @@ check('trap field', $field(['website' => 'x']), '(none)');
 
 // --- Phone (cases from arabic-kit) ---
 foreach ([
-    ['0791234567', 'JO', '+962791234567'], ['+962 79 123 4567', 'SA', '+962791234567'], ['00962791234567', 'JO', '+962791234567'],
-    ['962791234567', 'JO', '+962791234567'], ['+96209 91234567', 'JO', null], ['0501234567', 'SA', '+966501234567'],
-    ['0991234567', 'SY', '+963991234567'], ['71 234 567', 'LB', '+96171234567'], ['55512345', 'KW', '+96555512345'],
-    ['+14155552671', 'JO', null], ['0791234567a', 'JO', null], ['', 'JO', null],
+    ['0790000123', 'JO', '+962790000123'], ['+962 79 000 0123', 'SA', '+962790000123'], ['00962790000123', 'JO', '+962790000123'],
+    ['962790000123', 'JO', '+962790000123'], ['+96209 90000123', 'JO', null], ['0500000123', 'SA', '+966500000123'],
+    ['0990000123', 'SY', '+963990000123'], ['71 000 123', 'LB', '+96171000123'], ['50000123', 'KW', '+96550000123'],
+    ['+12025550123', 'JO', null], ['0790000123a', 'JO', null], ['', 'JO', null],
 ] as [$input, $country, $expected]) {
     check("phone $input ($country)", Phone::toE164($input, $country), $expected);
 }
@@ -212,10 +220,13 @@ foreach ([
 $start = new DateTimeImmutable('2027-03-01T09:00:00+03:00');
 check('Arabic date', Messages::date($start, 'ar'), 'الإثنين 1 آذار 2027');
 check('English date', Messages::date($start, 'en'), 'Monday 1 March 2027');
+check('Arabic date with standard month names', Messages::date($start, 'ar', 'standard'), 'الإثنين 1 مارس 2027');
+$standard = Messages::event(['arabic_months' => 'standard'] + $config, $clean, $start);
+check('reminder uses the configured month names', str_contains(rawurldecode($standard['description']), 'الإثنين 1 مارس 2027'), true);
 $event = Messages::event($config, $clean, $start);
 check('summary', $event['summary'], 'قص شعر - سارة الأحمد');
 preg_match('#https://wa\.me/(\d+)\?text=(\S+)$#', $event['description'], $m);
-check('reminder goes to the customer', $m[1] ?? '', '962791234567');
+check('reminder goes to the customer', $m[1] ?? '', '962790000123');
 check('reminder text', rawurldecode($m[2] ?? ''), 'مرحباً سارة الأحمد، نذكّركم بموعدكم لدى صالون المثال يوم الإثنين 1 آذار 2027 الساعة 09:00 (قص شعر). إذا رغبتم في تغيير الموعد، يرجى الرد على هذه الرسالة.');
 $custom = Messages::event(['reminder_message' => ['en' => 'See you {date} {time}, {name} & co?'], 'owner_language' => 'en'] + $config, ['lang' => 'en'] + $clean, $start);
 check('custom reminder is encoded', str_contains($custom['description'], 'text=See%20you%20Monday%201%20March%202027%2009%3A00%2C%20') && str_ends_with($custom['description'], '%20%26%20co%3F'), true);
@@ -238,7 +249,7 @@ file_put_contents($dir . '/data/counters.json', json_encode($flood));
 $store->allow('slots:last', 5, 600, 1000);
 check('visitor counters are trimmed', count((array) json_decode(file_get_contents($dir . '/data/counters.json'))), 20000);
 check('shared counters survive the flood', [$store->count('bookings', 1001), $store->count('all', 1001)], [1, 1]);
-check('hash is stable and hides the value', $store->hash('x') === $store->hash('x') && !str_contains($store->hash('+962791234567'), '962791234567'), true);
+check('hash is stable and hides the value', $store->hash('x') === $store->hash('x') && !str_contains($store->hash('+962790000123'), '962790000123'), true);
 $store->writeToken('a', 'secret-token', 5000);
 check('token cache', [$store->readToken('a', 1000), $store->readToken('b', 1000), $store->readToken('a', 4950)], ['secret-token', null, null]);
 $held = fopen($dir . '/data/booking.lock', 'c+');

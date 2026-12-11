@@ -25,7 +25,7 @@ try {
     $minutes = min(array_column($config['services'], 'minutes'));
     $dates = (new BookingWidget\Schedule($config, time()))->openDates($minutes);
     foreach (['ar', 'en'] as $lang) {
-        $sample = ['service' => $config['services'][0], 'name' => 'Test', 'phone' => '+962791234567', 'note' => '', 'lang' => $lang];
+        $sample = ['service' => $config['services'][0], 'name' => 'Test', 'phone' => '+962790000123', 'note' => '', 'lang' => $lang];
         BookingWidget\Messages::event($config, $sample, new DateTimeImmutable('now', new DateTimeZone($config['timezone'])));
     }
     echo 'Schedule: OK, ' . count($dates) . ' open date(s) ahead, time zone ' . $config['timezone']
