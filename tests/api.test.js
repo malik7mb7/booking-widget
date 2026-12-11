@@ -254,7 +254,7 @@ test("no visitor data or secrets are written on the server, and errors stay priv
   const data = join(env.dir, "data");
   const stored = readdirSync(data).map((f) => readFileSync(join(data, f), "utf8")).join("\n");
   const everything = stored + env.logs.join("");
-  assert.doesNotMatch(everything, /Rana|795556677|private note|PRIVATE KEY/);
+  assert.doesNotMatch(everything, /Rana|790000077|private note|PRIVATE KEY/);
   assert.doesNotMatch(stored, /127\.0\.0\.1/);
   assert.match(env.logs.join(""), /booking-widget: events\.insert failed: HTTP 500, backendError/);
 }));
