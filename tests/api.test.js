@@ -247,9 +247,9 @@ test("other websites are refused unless listed", withEnv({ config: { allowed_ori
 
 test("no visitor data or secrets are written on the server, and errors stay private", withEnv({}, async (env) => {
   const date = await freeDate(env);
-  await post(env, booking(`${date}T09:00:00+03:00`, { name: "Rana Haddad", phone: "0795556677", note: "private note" }));
+  await post(env, booking(`${date}T09:00:00+03:00`, { name: "Rana Haddad", phone: "0790000077", note: "private note" }));
   env.google.state.failInsert = "refused";
-  const failed = await post(env, booking(`${date}T10:00:00+03:00`, { name: "Rana Haddad", phone: "0795556677", note: "private note" }));
+  const failed = await post(env, booking(`${date}T10:00:00+03:00`, { name: "Rana Haddad", phone: "0790000077", note: "private note" }));
   assert.equal(failed.status, 502);
   const data = join(env.dir, "data");
   const stored = readdirSync(data).map((f) => readFileSync(join(data, f), "utf8")).join("\n");
