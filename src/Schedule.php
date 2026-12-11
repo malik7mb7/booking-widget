@@ -84,6 +84,26 @@ final class Schedule
         return true;
     }
 
+    /**
+     * Zones whose rules changed in 2022 (tz 2022f): both stay on +03:00 all year. PHP builds with older time zone
+     * data still move them to +02:00 in winter, which would put every appointment one hour off in the calendar.
+     */
+    public const WINTER_OFFSETS = ['Asia/Amman' => '+03:00', 'Asia/Damascus' => '+03:00'];
+
+    /** @param array<string, string> $known zone => offset on 15 January */
+    public static function outdatedZoneData(string $zone, array $known = self::WINTER_OFFSETS): ?string
+    {
+        if (!isset($known[$zone])) {
+            return null;
+        }
+        $offset = (new \DateTimeImmutable('2027-01-15 12:00', new \DateTimeZone($zone)))->format('P');
+        if ($offset === $known[$zone]) {
+            return null;
+        }
+        return "the time zone data of this PHP (version " . timezone_version_get() . ") gives $zone the offset $offset in winter"
+            . " instead of {$known[$zone]}. Appointments would be one hour off. Update PHP or its timezonedb extension.";
+    }
+
     private static function toMinutes(string $time): int
     {
         return (int) substr($time, 0, 2) * 60 + (int) substr($time, 3, 2);

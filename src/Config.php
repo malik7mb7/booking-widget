@@ -62,12 +62,35 @@ final class Config
         if ($unknown) {
             $fail('unknown setting: ' . implode(', ', $unknown));
         }
+        // A wrong type here would pass this check and then break every request, so check the types first.
+        foreach (['business', 'services', 'hours', 'limits', 'google', 'closed_dates', 'allowed_origins', 'reminder_message'] as $key) {
+            if (array_key_exists($key, $raw) && !is_array($raw[$key])) {
+                $fail("$key must be a list or a set of settings in [ ], not a single value.");
+            }
+        }
+        foreach (['privacy_url', 'client_ip_header', 'owner_language', 'phone_country', 'data_dir'] as $key) {
+            if (array_key_exists($key, $raw) && !is_string($raw[$key])) {
+                $fail("$key must be text.");
+            }
+        }
         $c = array_merge(self::DEFAULTS, $raw);
         $c['limits'] = array_merge(self::LIMITS, $raw['limits'] ?? []);
         $c['google'] = array_merge(self::GOOGLE, $raw['google'] ?? []);
 
         if (!in_array($c['timezone'] ?? null, \DateTimeZone::listIdentifiers(), true)) {
             $fail('timezone must be an IANA name such as Asia/Amman.');
+        }
+        $outdated = Schedule::outdatedZoneData($c['timezone']);
+        if ($outdated !== null) {
+            $fail($outdated);
+        }
+        foreach ($c['reminder_message'] as $lang => $text) {
+            if (!in_array($lang, ['ar', 'en'], true) || !self::text($text)) {
+                $fail('reminder_message may only hold ar and en, each a non-empty text.');
+            }
+        }
+        if (!preg_match('/^[A-Za-z0-9-]{0,64}$/D', $c['client_ip_header'])) {
+            $fail('client_ip_header must be a header name such as CF-Connecting-IP, or empty.');
         }
         foreach (['ar', 'en'] as $lang) {
             if (!self::text($c['business']['name'][$lang] ?? null)) {
@@ -105,10 +128,13 @@ final class Config
         $time = '/^([01]\d|2[0-3]):[0-5]\d$/D';
         $closing = '/^(?:(?:[01]\d|2[0-3]):[0-5]\d|24:00)$/D'; // 24:00 is the end of the day
         foreach ($c['hours'] as $day => $ranges) {
+            if (!is_array($ranges)) {
+                $fail("hours.$day must be a list of ranges such as [['09:00', '13:00']].");
+            }
             $previousEnd = '';
-            foreach ((array) $ranges as $range) {
-                $from = (string) ($range[0] ?? '');
-                $to = (string) ($range[1] ?? '');
+            foreach ($ranges as $range) {
+                $from = is_array($range) && is_string($range[0] ?? null) ? $range[0] : '';
+                $to = is_array($range) && is_string($range[1] ?? null) ? $range[1] : '';
                 if (!preg_match($time, $from) || !preg_match($closing, $to) || $from >= $to || $from < $previousEnd) {
                     $fail("hours.$day: use ordered pairs such as ['09:00', '13:00'], without overlaps.");
                 }

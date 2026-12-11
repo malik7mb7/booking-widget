@@ -21,6 +21,15 @@ try {
     }
     $config = BookingWidget\Config::load($file, __DIR__ . '/../public');
     echo "Config: OK\n";
+    // Build what visitors will get, so a setting that only fails at booking time shows up here.
+    $minutes = min(array_column($config['services'], 'minutes'));
+    $dates = (new BookingWidget\Schedule($config, time()))->openDates($minutes);
+    foreach (['ar', 'en'] as $lang) {
+        $sample = ['service' => $config['services'][0], 'name' => 'Test', 'phone' => '+962791234567', 'note' => '', 'lang' => $lang];
+        BookingWidget\Messages::event($config, $sample, new DateTimeImmutable('now', new DateTimeZone($config['timezone'])));
+    }
+    echo 'Schedule: OK, ' . count($dates) . ' open date(s) ahead, time zone ' . $config['timezone']
+        . ' (PHP time zone data ' . timezone_version_get() . ")\n";
     $google = new BookingWidget\Google($config['google'], new BookingWidget\Store($config['data_dir']));
     $busy = $google->busy(time(), time() + 7 * 86400);
     echo 'Free/busy: OK, ' . count($busy) . " busy period(s) in the next 7 days\n";

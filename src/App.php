@@ -48,7 +48,7 @@ final class App
         $free = [];
         if ($candidates !== []) {
             $buffer = $this->config['buffer_minutes'] * 60;
-            $busy = $this->google->busy(
+            $busy = $this->busy(
                 $candidates[0]['start']->getTimestamp() - $buffer,
                 max(array_map(static fn (array $s): int => $s['end']->getTimestamp(), $candidates)) + $buffer,
             );
@@ -117,7 +117,7 @@ final class App
             $start = $slot['start']->getTimestamp();
             $end = $slot['end']->getTimestamp();
             $buffer = $this->config['buffer_minutes'] * 60;
-            if (!Schedule::isFree($start, $end, $this->google->busy($start - $buffer, $end + $buffer), $buffer)) {
+            if (!Schedule::isFree($start, $end, $this->busy($start - $buffer, $end + $buffer), $buffer)) {
                 throw new ApiError(409, 'slot_taken');
             }
             $event = ['id' => $eventId] + Messages::event($this->config, $booking, $slot['start']) + [
@@ -134,9 +134,32 @@ final class App
                     throw $e;
                 }
             }
+            $this->store->rememberBooking($start, $end, $eventId, $this->now);
             $this->store->allow('bookings', $limits['bookings_per_day'], 86400, $this->now);
             return ['status' => 201, 'body' => $answer($slot['start'])];
         });
+    }
+
+    /**
+     * Busy periods from Google plus the bookings made here in the last few minutes. Google does not promise that
+     * free/busy shows a new event as soon as it is saved, and the lock only helps if the next check sees it.
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    private function busy(int $from, int $to): array
+    {
+        $busy = $this->google->busy($from, $to);
+        foreach ($this->store->recentBookings($this->now) as [$start, $end, $eventId]) {
+            if ($start >= $to || $end <= $from) {
+                continue;
+            }
+            // An event the owner has already deleted frees its time. One Google cannot find yet still blocks it.
+            $event = $this->google->getEvent($eventId);
+            if (($event['status'] ?? '') !== 'cancelled') {
+                $busy[] = [$start, $end];
+            }
+        }
+        return $busy;
     }
 
     private function limit(string $action, string $ip, int $max, int $window): void

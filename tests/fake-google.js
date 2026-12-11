@@ -31,6 +31,9 @@ export async function startFakeGoogle({ publicKey, calendarId = "salon@example.c
     freeBusyError: null, // e.g. "notFound": the calendar is not shared
     failInsert: null, // "lost": saved but answered 500; "refused": not saved
     pageSize: 100,
+    // Milliseconds during which a new event is missing from freeBusy answers. Google does not promise
+    // that freeBusy shows an event as soon as events.insert returns, so the server must not rely on it.
+    freeBusyLag: 0,
   };
 
   const server = createServer(async (req, res) => {
@@ -62,7 +65,8 @@ export async function startFakeGoogle({ publicKey, calendarId = "salon@example.c
       const from = Date.parse(body.timeMin);
       const to = Date.parse(body.timeMax);
       const busy = [
-        ...[...state.events.values()].filter((e) => e.status !== "cancelled" && e.transparency !== "transparent")
+        ...[...state.events.values()].filter((e) => e.status !== "cancelled" && e.transparency !== "transparent"
+          && Date.now() - e.insertedAt >= state.freeBusyLag)
           .map((e) => ({ start: e.start.dateTime, end: e.end.dateTime })),
         ...state.extraBusy,
       ].filter((b) => Date.parse(b.start) < to && Date.parse(b.end) > from);
@@ -76,6 +80,7 @@ export async function startFakeGoogle({ publicKey, calendarId = "salon@example.c
       if (state.events.has(event.id)) return apiError(res, 409, "duplicate");
       if (state.failInsert === "refused") return apiError(res, 500, "backendError");
       state.events.set(event.id, { ...event, status: "confirmed" });
+      Object.defineProperty(state.events.get(event.id), "insertedAt", { value: Date.now(), enumerable: false });
       if (state.failInsert === "lost") return apiError(res, 500, "backendError");
       return send(res, 200, state.events.get(event.id));
     }

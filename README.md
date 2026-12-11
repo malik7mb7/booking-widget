@@ -31,7 +31,7 @@ Another tool may fit you better:
 
 | Where | Needs |
 |---|---|
-| Your host | PHP 8.1 or newer with the `curl`, `openssl` and `json` extensions, HTTPS, and a folder PHP can write to. |
+| Your host | PHP 8.1 or newer with the `curl`, `openssl` and `json` extensions, HTTPS, and a folder PHP can write to. For `Asia/Amman` or `Asia/Damascus`, PHP's time zone data must be from late 2022 or newer; the server refuses to start with older data, which would put appointments one hour off. |
 | Google | A Google Cloud project, a service account key and a Google Calendar. |
 | Your computer (demo and tests only) | Node.js 22 or newer and PHP with `curl` and `openssl`. |
 
@@ -57,7 +57,7 @@ To use another port, set `PORT`: `PORT=9000 npm run demo` in a Unix shell, or `$
 
 ## Install on your host
 
-1. Upload the project to a folder **outside** the web root. `public/demo.html` and `scripts/` are only for trying the project: leave them out, or delete `demo.html` after uploading.
+1. Upload the project to a folder **outside** the web root. `public/demo.html`, `scripts/` and `tests/` are only for trying the project: leave them out, or delete `demo.html` after uploading.
 2. Point a subdomain, for example `booking.example.com`, at its `public/` folder.
 3. Copy `config.example.php` to `config.php`, next to `public/`, and edit it.
 4. Do the [Google setup](#google-setup) and put the key file next to `config.php`.
@@ -100,6 +100,7 @@ When it works (this output is from the local fake server):
 
 ```text
 Config: OK
+Schedule: OK, 21 open date(s) ahead, time zone Asia/Amman (PHP time zone data 2023.3)
 Free/busy: OK, 0 busy period(s) in the next 7 days
 Events: OK, the service account can list events
 Writing is not tested. Make one test booking, then delete it from the calendar.
@@ -109,6 +110,7 @@ When the calendar ID is wrong or the calendar is not shared:
 
 ```text
 Config: OK
+Schedule: OK, 21 open date(s) ahead, time zone Asia/Amman (PHP time zone data 2023.3)
 Problem: freeBusy failed: HTTP 200, notFound
 ```
 
@@ -198,7 +200,7 @@ To cancel or move an appointment, delete or move the event in Google Calendar. T
 
 ## Settings
 
-All settings are in `config.php`. [config.example.php](config.example.php) is a complete example. An unknown top-level setting or limit is refused.
+All settings are in `config.php`. [config.example.php](config.example.php) is a complete example. An unknown top-level setting or limit, or a value of the wrong type, is refused.
 
 | Setting | Meaning | Default |
 |---|---|---|
@@ -323,7 +325,7 @@ Error codes:
 
 ## Double booking
 
-The server takes one file lock, checks that the time is free, then creates the event. Two visitors cannot get the same time through the widget. A retried request does not create a second event and still answers with success, even when the time is too close to be offered again.
+The server takes one file lock, checks that the time is free, then creates the event. Google does not promise that its free/busy answer shows a new event at once, so the server also remembers each new booking's time for 10 minutes and treats it as busy, unless the event has been deleted in the meantime. Two visitors cannot get the same time through the widget. A retried request does not create a second event and still answers with success, even when the time is too close to be offered again.
 
 This has limits:
 
@@ -344,9 +346,9 @@ If your host is behind a proxy or CDN, all visitors may seem to come from the sa
 
 ## Personal data
 
-**In your Google Calendar:** the customer's name, mobile number, note, service and time, the reminder link, and a keyed hash of the number used for the per-number cap. This is the only place the app stores personal details.
+**In your Google Calendar:** the customer's name, mobile number, note, service and time, the reminder link, a keyed hash of the number used for the per-number cap, and a keyed hash of the name and note used to recognise a retried request. This is the only place the app stores personal details.
 
-**On your server, in `data/`:** the booking lock, rate counters keyed by a salted hash of the visitor's IP address, the salt and the Google access token. No names or numbers. Your host's own web server logs are separate from this app. If you delete `data/`, the per-number cap no longer counts earlier bookings.
+**On your server, in `data/`:** lock files, rate counters keyed by a salted hash of the visitor's IP address, the salt, the Google access token, and for 10 minutes the start, end and event ID of each new booking. No names or numbers. Each file is replaced whole, so a full disk makes requests fail instead of silently resetting the limits. Your host's own web server logs are separate from this app. If you delete `data/`, the per-number cap no longer counts earlier bookings.
 
 **In the visitor's browser:** the widget uses no cookies and no browser storage.
 
@@ -372,10 +374,10 @@ npm test
 This runs the Node.js tests and then the PHP tests, all against the local fake server. On PHP 8.2 and Node.js 24 the totals were:
 
 ```text
-ℹ pass 52
+ℹ pass 59
 ℹ fail 0
 ...
-145 passed, 0 failed
+169 passed, 0 failed
 ```
 
 ## Contributing

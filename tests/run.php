@@ -4,6 +4,12 @@
 
 declare(strict_types=1);
 
+// Never over the web, in case the whole project ends up in a web root.
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
 require __DIR__ . '/../src/bootstrap.php';
 
 use BookingWidget\ApiError;
@@ -73,12 +79,26 @@ foreach ([
     'key in public folder' => ['google' => ['calendar_id' => 'x', 'credentials_file' => $dir . '/public/key.json']],
     'data in public folder' => ['data_dir' => $dir . '/public/data'],
     'data climbs back into public' => ['data_dir' => $dir . '/data/../public/new/data'],
+    // Wrong types used to pass here and then break every request (or every booking) with a TypeError.
+    'closed dates as one text' => ['closed_dates' => '2027-01-01'],
+    'origins as one text' => ['allowed_origins' => 'https://example.com'],
+    'reminder text not a text' => ['reminder_message' => ['ar' => ['x']]],
+    'reminder in an unknown language' => ['reminder_message' => ['fr' => 'Bonjour']],
+    'header name not a text' => ['client_ip_header' => ['CF-Connecting-IP']],
+    'header name with a colon' => ['client_ip_header' => 'X-Real-IP: 1'],
+    'limits not a list' => ['limits' => 5],
+    'google not a list' => ['google' => 'x'],
+    'privacy url not a text' => ['privacy_url' => ['https://example.com']],
+    'day hours as one range' => ['hours' => ['mon' => '09:00-17:00']],
+    'range times not texts' => ['hours' => ['mon' => [[900, 1700]]]],
 ] as $name => $change) {
     if ($name === 'key in public folder') {
         file_put_contents($dir . '/public/key.json', '{}');
     }
     check("config refuses: $name", str_starts_with($problem($change), 'Config: '), true);
 }
+check('own reminder texts accepted', $problem(['reminder_message' => ['en' => 'See you {date}']]), 'accepted');
+check('proxy header accepted', $problem(['client_ip_header' => 'CF-Connecting-IP']), 'accepted');
 check('nothing created inside public', is_dir($dir . '/public/data') || is_dir($dir . '/public/new'), false);
 
 // --- Schedule ---
@@ -108,6 +128,10 @@ $autumn = (new Schedule($london, $at('2027-10-25T00:00:00Z')))->slots('2027-10-3
 $stamps = array_map(static fn (array $s): int => $s['start']->getTimestamp(), $autumn);
 check('autumn: no time is offered twice', count($stamps), count(array_unique($stamps)));
 check('autumn: each wall time once', $times($autumn), array_values(array_unique($times($autumn))));
+
+// Old time zone data (before tz 2022f) still gives Amman and Damascus +02:00 in winter.
+check('current time zone data passes', [Schedule::outdatedZoneData('Asia/Amman'), Schedule::outdatedZoneData('Asia/Riyadh')], [null, null]);
+check('outdated time zone data is named', str_contains((string) Schedule::outdatedZoneData('Asia/Amman', ['Asia/Amman' => '+02:00']), 'one hour off'), true);
 
 check('free: touching the end of a busy period', Schedule::isFree(200, 300, [[100, 200]], 0), true);
 check('free: overlapping by one second', Schedule::isFree(199, 300, [[100, 200]], 0), false);
@@ -227,6 +251,34 @@ try {
 }
 fclose($held);
 check('lock is free again', $store->withBookingLock(static fn (): int => 7, 0.2), 7);
+
+// A failed write (full disk or quota) must keep the old counts. An empty file would lift every limit.
+mkdir($dir . '/data/global.json.tmp');
+try {
+    $store->allow('bookings', 5, 86400, 1001);
+    check('a failed write is reported', 'no error', 'error');
+} catch (RuntimeException $e) {
+    check('a failed write is reported', str_contains($e->getMessage(), 'global.json'), true);
+}
+rmdir($dir . '/data/global.json.tmp');
+check('a failed write keeps the old counts', (new Store($dir . '/data'))->count('bookings', 1001), 1);
+check('no temporary file is left', glob($dir . '/data/*.tmp'), []);
+file_put_contents($dir . '/data/counters.json', '{"slots:x":[1,90');
+$log = ini_set('error_log', $dir . '/php.log');
+check('a cut file starts again empty', $store->count('slots:x', 1000), 0);
+ini_set('error_log', (string) $log);
+check('a cut file is logged', str_contains((string) file_get_contents($dir . '/php.log'), 'counters.json could not be read'), true);
+unlink($dir . '/php.log');
+
+// Recent bookings block their time even before Google's free/busy answer shows them.
+$store->rememberBooking(5000, 6800, 'event1', 1000);
+$store->rememberBooking(9000, 9600, 'event2', 1000);
+check('recent bookings are remembered', $store->recentBookings(1100), [[5000, 6800, 'event1'], [9000, 9600, 'event2']]);
+check('recent bookings are forgotten after a while', $store->recentBookings(1000 + Store::RECENT_SECONDS), []);
+$store->rememberBooking(1200, 1300, 'event3', 1000);
+check('a booking that has ended is not kept', $store->recentBookings(1400), [[5000, 6800, 'event1'], [9000, 9600, 'event2']]);
+file_put_contents($dir . '/data/recent.json', '[[1,2],"x",{"a":1},[5000,6800,"9","e"],[5000,6800,9000,7]]');
+check('unreadable recent entries are ignored', $store->recentBookings(1000), []);
 
 $remove = static function (string $path) use (&$remove): void {
     foreach (is_dir($path) ? array_diff(scandir($path), ['.', '..']) : [] as $entry) {

@@ -267,11 +267,16 @@ test("a broken config gives a plain error and check.php explains it", withEnv({}
   const good = await check();
   assert.equal(good.status, 0, good.stderr);
   assert.match(good.stdout, /Config: OK[\s\S]*Free\/busy: OK, 0 busy[\s\S]*Events: OK/);
+  assert.match(good.stdout, /Schedule: OK, \d+ open date\(s\) ahead, time zone Asia\/Amman \(PHP time zone data /);
 
   env.google.state.freeBusyError = "notFound";
   const unshared = await check();
   assert.equal(unshared.status, 1);
   assert.match(unshared.stderr, /freeBusy failed: HTTP 200, notFound/);
+
+  // A setting that only failed when a visitor booked used to pass here.
+  env.writeConfig({ ...env.config, closed_dates: "2027-01-01" });
+  assert.match((await check()).stderr, /Problem: Config: closed_dates must be a list/);
 
   writeFileSync(configFile, "<?php return ['timezone' => 'Nowhere'];\n");
   assert.match((await check()).stderr, /Problem: Config: timezone/);
@@ -385,3 +390,36 @@ test("a cached token that stops working is replaced", withEnv({}, async (env) =>
   assert.equal((await post(env, booking(`${date}T09:00:00+03:00`))).status, 201);
   assert.equal(env.google.state.events.size, 1);
 }));
+
+test("a time just booked stays taken while Google's free/busy answer still lags", withEnv({ servers: 2 }, async (env) => {
+  const date = await freeDate(env);
+  env.google.state.freeBusyLag = 60000; // freeBusy does not show the new event yet
+  const first = await post(env, booking(`${date}T10:00:00+03:00`), {}, env.urls[0]);
+  assert.equal(first.status, 201);
+  const second = await post(env, booking(`${date}T10:00:00+03:00`, { phone: phones(2) }), {}, env.urls[1]);
+  assert.deepEqual([second.status, second.body.error], [409, "slot_taken"]);
+  const overlap = await post(env, booking(`${date}T09:00:00+03:00`, { service: "color", phone: phones(3) }));
+  assert.deepEqual([overlap.status, overlap.body.error], [409, "slot_taken"], "a longer service that overlaps is refused too");
+  assert.equal((await slotsOf(env, date)).some((s) => s.time === "10:00"), false, "and the time is no longer offered");
+  assert.equal(env.google.state.events.size, 1);
+  // The owner deletes it straight away: the time is free again, without waiting for the record to expire.
+  env.google.state.events.values().next().value.status = "cancelled";
+  assert.equal((await slotsOf(env, date)).some((s) => s.time === "10:00"), true);
+  assert.equal((await post(env, booking(`${date}T10:00:00+03:00`, { phone: phones(4) }))).status, 201);
+}));
+
+test("the test runner and check script do nothing over the web, if the whole project is in a web root", async () => {
+  const port = await freePort();
+  const child = spawn(PHP, ["-S", `127.0.0.1:${port}`, "-t", ROOT], { stdio: ["ignore", "ignore", "pipe"] });
+  try {
+    await new Promise((done) => child.stderr.on("data", (d) => String(d).includes("Development Server") && done()));
+    for (const path of ["tests/run.php", "bin/check.php"]) {
+      const response = await fetch(`http://127.0.0.1:${port}/${path}`);
+      assert.deepEqual([response.status, await response.text()], [404, ""], path);
+    }
+  } finally {
+    const gone = new Promise((done) => child.once("exit", done));
+    child.kill();
+    await gone;
+  }
+});

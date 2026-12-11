@@ -106,10 +106,14 @@
     return answer && Object.hasOwn(errors, answer.error) ? errors[answer.error] : errors.server_error;
   };
 
+  // The form field that a refused booking points at, if the visitor can fix it there.
+  const invalidField = (answer) =>
+    answer && answer.error === "invalid_input" && ["name", "phone", "note", "consent"].includes(answer.field) ? answer.field : null;
+
   const randomId = (random) =>
     Array.from(random.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 
-  const core = { TEXT, pickLanguage, formatDate, errorText, randomId };
+  const core = { TEXT, pickLanguage, formatDate, errorText, invalidField, randomId };
   if (typeof document === "undefined") {
     globalThis.BookingWidgetCore = core;
     return;
@@ -188,18 +192,21 @@
       return answer;
     };
 
-    const start = async () => {
+    // focus: true when a button of the widget started this. Its contents are replaced, so keyboard and
+    // screen reader users would otherwise be left at the top of the page.
+    const start = async (focus = false) => {
       box.replaceChildren(element("p", { role: "status", textContent: t.loading }));
       try {
-        form(await call("config"));
+        form(await call("config"), focus);
       } catch (problem) {
         const retry = element("button", { type: "button", textContent: t.retry });
-        retry.addEventListener("click", start);
+        retry.addEventListener("click", () => start(true));
         box.replaceChildren(element("p", { className: "error", role: "alert", textContent: errorText(lang, problem) }), retry);
+        if (focus) retry.focus();
       }
     };
 
-    const form = (config) => {
+    const form = (config, focus) => {
       let chosen = null;
       let latest = 0;
       // Kept while the same time and number are retried, so a lost answer cannot create a second booking.
@@ -211,13 +218,14 @@
         ...config.dates.map((d) => element("option", { value: d, textContent: formatDate(d, lang) })));
       const times = element("div", { className: "times" });
       const status = element("p", { className: "hint", role: "status" });
-      const error = element("p", { className: "error", role: "alert" });
+      const error = element("p", { id: "error", className: "error", role: "alert" });
       const name = element("input", { id: "name", type: "text", autocomplete: "name", maxLength: 60, required: true });
       const phone = element("input", { id: "phone", type: "tel", autocomplete: "tel", maxLength: 30, required: true });
       const note = element("textarea", { id: "note", rows: 2, maxLength: 300 });
       const consent = element("input", { type: "checkbox", required: true });
       const trap = element("input", { type: "text", name: "website", tabIndex: -1, autocomplete: "off" });
       const submit = element("button", { type: "submit", className: "primary", textContent: t.submit });
+      const fields = { name, phone, note, consent };
 
       const loadTimes = async () => {
         const request = ++latest;
@@ -270,6 +278,10 @@
         event.preventDefault();
         if (submit.disabled) return;
         error.textContent = "";
+        for (const field of Object.values(fields)) {
+          field.removeAttribute("aria-invalid");
+          field.removeAttribute("aria-describedby");
+        }
         if (!chosen) {
           error.textContent = t.pick;
           return;
@@ -292,20 +304,29 @@
           submit.textContent = t.submit;
           if (problem.error === "slot_taken") await loadTimes();
           error.textContent = errorText(lang, problem);
+          // Point at the field to fix, so the message is read again when the visitor gets there.
+          const field = fields[invalidField(problem)];
+          if (field) {
+            field.setAttribute("aria-invalid", "true");
+            field.setAttribute("aria-describedby", "error");
+            field.focus();
+          }
         }
       });
 
+      const heading = element("h2", { textContent: t.title, tabIndex: -1 });
       box.replaceChildren(
-        element("h2", { textContent: t.title }),
+        heading,
         element("p", { className: "business", textContent: config.business[lang] }),
         config.dates.length ? body : element("p", { textContent: t.noDates }),
       );
+      if (focus) heading.focus();
       if (config.dates.length) loadTimes();
     };
 
     const done = (config, date, time, whatsappUrl) => {
       const again = element("button", { type: "button", textContent: t.again });
-      again.addEventListener("click", start);
+      again.addEventListener("click", () => start(true));
       const title = element("h2", { textContent: t.done, tabIndex: -1 });
       const link = typeof whatsappUrl === "string" && whatsappUrl.startsWith("https://wa.me/")
         ? element("a", { className: "button", href: whatsappUrl, target: "_blank", rel: "noopener noreferrer", textContent: t.whatsapp })

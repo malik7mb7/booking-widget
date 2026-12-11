@@ -7,7 +7,7 @@ import { webcrypto } from "node:crypto";
 
 const source = readFileSync(new URL("../public/widget.js", import.meta.url), "utf8");
 new Script(source).runInThisContext();
-const { TEXT, pickLanguage, formatDate, errorText, randomId } = globalThis.BookingWidgetCore;
+const { TEXT, pickLanguage, formatDate, errorText, invalidField, randomId } = globalThis.BookingWidgetCore;
 
 test("Arabic and English have the same texts", () => {
   assert.deepEqual(Object.keys(TEXT.ar).sort(), Object.keys(TEXT.en).sort());
@@ -38,6 +38,22 @@ test("server error codes become readable messages", () => {
   assert.equal(errorText("en", { error: "invalid_input", field: "toString" }), TEXT.en.errors.invalid_input);
   assert.equal(errorText("en", { error: "__proto__" }), TEXT.en.errors.server_error);
   assert.equal(errorText("en", {}), TEXT.en.errors.server_error);
+});
+
+test("a refused field is the one the visitor is sent to", () => {
+  assert.equal(invalidField({ error: "invalid_input", field: "phone" }), "phone");
+  assert.equal(invalidField({ error: "invalid_input", field: "consent" }), "consent");
+  // Fields the visitor cannot type in, or none at all, move nothing.
+  assert.equal(invalidField({ error: "invalid_input", field: "requestId" }), null);
+  assert.equal(invalidField({ error: "invalid_input", field: "toString" }), null);
+  assert.equal(invalidField({ error: "slot_taken", field: "phone" }), null);
+  assert.equal(invalidField({ error: "network" }), null);
+});
+
+test("buttons that replace the widget's contents move the focus into it", () => {
+  // addEventListener("click", start) would pass the click event as the focus flag, and start() alone would drop it.
+  assert.doesNotMatch(source, /addEventListener\("click", start\)/);
+  assert.equal((source.match(/addEventListener\("click", \(\) => start\(true\)\)/g) || []).length, 2);
 });
 
 test("every error the server can send has a message", () => {
